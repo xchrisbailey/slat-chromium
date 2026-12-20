@@ -1,0 +1,14 @@
+# Pinned upstream versions for slat-chromium (ABI-compatible with cef = "=158.1.0")
+
+chromium_version = "158.0.8127.108"
+chromium_branch = "8127"
+chromium_revision = "5ff9b21a37fbc784561076fb23670ae4694bb605"
+
+cef_version = "158.0.7"
+cef_branch = "8127"
+cef_commit = "89004482e7003e635a6178275ac8c294c1512103"
+
+depot_tools_commit = "132599ebbd8d22d1b1bd5ea703a6d3bc493edd71"
+
+slat_release = "v158.0.7-slat.1"
+target_arch = "arm64"

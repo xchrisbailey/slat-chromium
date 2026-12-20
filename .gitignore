@@ -1,0 +1,7 @@
+dist/
+*.tar.zst
+*.sha256
+build/
+chromium/
+depot_tools/
+.DS_Store

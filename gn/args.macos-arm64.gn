@@ -1,0 +1,19 @@
+# Reproducible macOS Apple Silicon (arm64) GN flags passed into CEF's GN_DEFINES.
+# CEF's gn_args.py enforces required CEF args (enable_widevine, optimize_webui, etc.).
+
+target_cpu = "arm64"
+is_official_build = true
+is_debug = false
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0
+use_thin_lto = false
+chrome_pgo_phase = 0
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+enable_platform_hevc = true
+enable_hevc_parser_and_hw_decoder = true
+enable_reporting = false
+enable_nacl = false
+enable_vr = false
+use_siso = false
