@@ -1,0 +1,66 @@
+diff --git a/chrome/common/media/cdm_registration.cc b/chrome/common/media/cdm_registration.cc
+index 60a79ace42..2c07bb39da 100644
+--- a/chrome/common/media/cdm_registration.cc
++++ b/chrome/common/media/cdm_registration.cc
+@@ -33,11 +33,13 @@
+ #if BUILDFLAG(ENABLE_WIDEVINE)
+ #include "components/cdm/common/cdm_manifest.h"
+ #include "third_party/widevine/cdm/widevine_cdm_common.h"  // nogncheck
+-#if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
++#if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_MAC)
+ #include "base/native_library.h"
++#include "media/cdm/cdm_paths.h"  // nogncheck
++#endif  // BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
+ #include "chrome/common/chrome_paths.h"
+ #include "chrome/common/media/component_widevine_cdm_hint_file_linux.h"
+-#include "media/cdm/cdm_paths.h"  // nogncheck
+ #endif  // BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
+ #endif  // BUILDFLAG(ENABLE_WIDEVINE)
+ 
+@@ -60,9 +62,10 @@ namespace {
+ using Robustness = content::CdmInfo::Robustness;
+ 
+ #if BUILDFLAG(ENABLE_WIDEVINE)
+-#if (BUILDFLAG(BUNDLE_WIDEVINE_CDM) ||            \
+-     BUILDFLAG(ENABLE_WIDEVINE_CDM_COMPONENT)) && \
+-    (BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS))
++#if ((BUILDFLAG(BUNDLE_WIDEVINE_CDM) ||            \
++      BUILDFLAG(ENABLE_WIDEVINE_CDM_COMPONENT)) && \
++     (BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS))) || \
++    BUILDFLAG(IS_MAC)
+ // Create a CdmInfo for a Widevine CDM, using |version|, |cdm_library_path|, and
+ // |capability|.
+ std::unique_ptr<content::CdmInfo> CreateWidevineCdmInfo(
+@@ -99,9 +102,9 @@ std::unique_ptr<content::CdmInfo> CreateCdmInfoFromWidevineDirectory(
+ 
+   return CreateWidevineCdmInfo(cdm_library_path, std::move(capability));
+ }
+-#endif  // (BUILDFLAG(BUNDLE_WIDEVINE_CDM) ||
++#endif  // ((BUILDFLAG(BUNDLE_WIDEVINE_CDM) ||
+         // BUILDFLAG(ENABLE_WIDEVINE_CDM_COMPONENT)) && (BUILDFLAG(IS_LINUX) ||
+-        // BUILDFLAG(IS_CHROMEOS))
++        // BUILDFLAG(IS_CHROMEOS))) || BUILDFLAG(IS_MAC)
+ 
+ #if BUILDFLAG(BUNDLE_WIDEVINE_CDM) && \
+     (BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS))
+@@ -245,6 +248,19 @@ void AddSoftwareSecureWidevine(std::vector<content::CdmInfo>* cdms) {
+       cdms->push_back(*hinted_widevine);
+     }
+   }
++#elif BUILDFLAG(IS_MAC) && BUILDFLAG(ENABLE_WIDEVINE)
++  const base::CommandLine* cmd = base::CommandLine::ForCurrentProcess();
++  if (cmd && cmd->HasSwitch("slat-widevine-cdm-path")) {
++    base::FilePath cdm_path = cmd->GetSwitchValuePath("slat-widevine-cdm-path");
++    if (!cdm_path.empty()) {
++      if (auto cdm_info = CreateCdmInfoFromWidevineDirectory(cdm_path)) {
++        VLOG(1) << "Registering opt-in local Widevine CDM from " << cdm_path;
++        cdms->push_back(*cdm_info);
++      } else {
++        LOG(WARNING) << "Invalid opt-in Widevine CDM directory: " << cdm_path;
++      }
++    }
++  }
+ #endif  // BUILDFLAG(IS_ANDROID)
+ }
+ 

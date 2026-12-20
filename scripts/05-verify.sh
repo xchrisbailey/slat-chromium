@@ -140,6 +140,50 @@ PY
   (cd "$SLAT_REPO_DIR" && SLAT_ENGINE_BIN="$ENGINE_BIN" cargo test -p slat-app --lib live_rapid_resize_iosurface_zero_stale_frames -- --ignored --nocapture)
   log "Rapid-resize IOSurface sync benchmark PASSED."
 
+  log "Running live per-Space isolated container cookie & localStorage isolation test..."
+  (cd "$SLAT_REPO_DIR" && SLAT_ENGINE_BIN="$ENGINE_BIN" cargo test -p slat-app --lib live_per_space_container_cookie_and_storage_isolation -- --ignored --nocapture)
+  log "Per-Space isolated container test PASSED."
+
+  log "Probing opt-in --widevine-cdm-path hook..."
+  python3 - "$ENGINE_BIN" <<'PY'
+import json, os, shutil, socket, subprocess, sys, tempfile, time
+
+engine_bin = sys.argv[1]
+tmp = tempfile.mkdtemp(prefix="slat-wv-probe-")
+sock_path = os.path.join(tmp, "wv.sock")
+prof_dir = os.path.join(tmp, "prof")
+wv_dir = os.path.join(tmp, "widevine")
+os.makedirs(os.path.join(wv_dir, "_platform_specific", "mac_arm64"), exist_ok=True)
+with open(os.path.join(wv_dir, "manifest.json"), "w", encoding="utf-8") as f:
+    json.dump({"name": "WidevineCdm", "version": "4.10.2710.0", "x-cdm-codecs": "vp8,vp09,av01,avc1", "x-cdm-module-versions": "4", "x-cdm-interface-versions": "10", "x-cdm-host-versions": "10"}, f)
+with open(os.path.join(wv_dir, "_platform_specific", "mac_arm64", "libwidevinecdm.dylib"), "wb") as f:
+    f.write(b"")
+
+srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+srv.bind(sock_path)
+srv.listen(1)
+srv.settimeout(12.0)
+proc = subprocess.Popen(
+    [engine_bin, "--socket", sock_path, "--profile-dir", prof_dir, "--widevine-cdm-path", wv_dir],
+    stdout=subprocess.PIPE,
+    stderr=subprocess.PIPE,
+    text=True,
+)
+try:
+    conn, _ = srv.accept()
+    conn.sendall((json.dumps({"type": "hello", "mach_service": "dev.slat.verify.none", "profile_dir": prof_dir, "filter_dir": tmp, "widevine_cdm_path": wv_dir}) + "\n").encode())
+    conn.sendall((json.dumps({"type": "create_slat", "slat_id": 1, "url": "about:blank", "width_pt": 800.0, "height_pt": 600.0, "scale": 2.0, "container_id": "wv"}) + "\n").encode())
+    time.sleep(1.5)
+    assert proc.poll() is None, "slat-engine exited unexpectedly with --widevine-cdm-path"
+    conn.sendall((json.dumps({"type": "shutdown"}) + "\n").encode())
+    _, stderr_text = proc.communicate(timeout=8)
+    assert proc.returncode == 0, f"Unexpected exit code {proc.returncode}: {stderr_text}"
+finally:
+    srv.close()
+    shutil.rmtree(tmp, ignore_errors=True)
+PY
+  log "Opt-in --widevine-cdm-path hook smoke PASSED."
+
   log "Probing anti-fingerprinting farbling, Turnstile API, tracking-param stripping, and :shield bypass..."
   python3 - "$ENGINE_BIN" <<'PY'
 import http.server, json, os, shutil, socket, socketserver, subprocess, sys, tempfile, threading, time
