@@ -11,6 +11,11 @@ load_versions
 check_macos_prereqs
 ensure_depot_tools_in_path
 
+if [[ ! -f "$DEPOT_TOOLS_DIR/python3_bin_reldir.txt" ]] && [[ -x "$DEPOT_TOOLS_DIR/ensure_bootstrap" ]]; then
+  log "Bootstrapping depot_tools..."
+  "$DEPOT_TOOLS_DIR/ensure_bootstrap"
+fi
+
 [[ -d "$CEF_DIR" ]] || die "CEF checkout not found at $CEF_DIR; run ./scripts/01-fetch.sh first"
 [[ -f "$GN_ARGS_FILE" ]] || die "GN args file missing: $GN_ARGS_FILE"
 
@@ -31,6 +36,7 @@ fi
 GN_DEFINES="${GN_ITEMS[*]}"
 export GN_DEFINES
 export CEF_ENABLE_ARM64=1
+export GN_OUT_CONFIGS="Release_GN_arm64"
 
 log "Generating CEF/Chromium GN project files with GN_DEFINES: $GN_DEFINES"
 (

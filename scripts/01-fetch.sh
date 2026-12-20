@@ -53,6 +53,10 @@ fi
 git -C "$DEPOT_TOOLS_DIR" fetch origin
 git -C "$DEPOT_TOOLS_DIR" checkout --detach "$DEPOT_TOOLS_COMMIT"
 ensure_depot_tools_in_path
+if [[ ! -f "$DEPOT_TOOLS_DIR/python3_bin_reldir.txt" ]]; then
+  log "Bootstrapping depot_tools..."
+  "$DEPOT_TOOLS_DIR/ensure_bootstrap"
+fi
 
 # 2. Write minimal .gclient for Chromium + CEF build (skip NaCl & PGO profiles)
 cat >"$CHROMIUM_DIR/.gclient" <<EOF
