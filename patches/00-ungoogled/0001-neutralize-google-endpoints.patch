@@ -1,0 +1,97 @@
+diff --git a/components/component_updater/component_updater_url_constants.cc b/components/component_updater/component_updater_url_constants.cc
+index 95c0d48942..22ee64dd7b 100644
+--- a/components/component_updater/component_updater_url_constants.cc
++++ b/components/component_updater/component_updater_url_constants.cc
+@@ -15,9 +15,9 @@ namespace component_updater {
+ // The value of |kDefaultUrlSource| can be overridden with
+ // --component-updater=url-source=someurl.
+ const char kUpdaterJSONDefaultUrl[] =
+-    "https://update.googleapis.com/service/update2/json";
++    "https://slat.invalid/service/update2/json";
+ 
+ const char kUpdaterJSONFallbackUrl[] =
+-    "http://update.googleapis.com/service/update2/json";
++    "http://slat.invalid/service/update2/json";
+ 
+ }  // namespace component_updater
+diff --git a/components/metrics/server_urls.cc b/components/metrics/server_urls.cc
+index ce4fd2667b..8aae9875eb 100644
+--- a/components/metrics/server_urls.cc
++++ b/components/metrics/server_urls.cc
+@@ -21,14 +21,8 @@ namespace metrics {
+ 
+ namespace {
+ 
+-GURL GetUrl(int id) {
+-  // GRIT messages cannot be empty, so dashes are used as placerholders to
+-  // represent empty strings.
+-  std::string url_string = l10n_util::GetStringUTF8(id);
+-  if (url_string == "-") {
+-    return GURL();
+-  }
+-  return GURL(std::move(url_string));
++GURL GetUrl(int /*id*/) {
++  return GURL();
+ }
+ 
+ }  // namespace
+diff --git a/components/safe_browsing/core/browser/db/sb_protocol_manager_util.cc b/components/safe_browsing/core/browser/db/sb_protocol_manager_util.cc
+index 4d0c716e8b..969cc6e1c4 100644
+--- a/components/safe_browsing/core/browser/db/sb_protocol_manager_util.cc
++++ b/components/safe_browsing/core/browser/db/sb_protocol_manager_util.cc
+@@ -40,8 +40,8 @@ namespace safe_browsing {
+ const char* g_sbv4_url_prefix_for_testing = nullptr;
+ const char* g_sbv5_url_prefix_for_testing = nullptr;
+ 
+-const char kSbV4UrlPrefix[] = "https://safebrowsing.googleapis.com/v4";
+-const char kSbV5UrlPrefix[] = "https://safebrowsing.googleapis.com/v5";
++const char kSbV4UrlPrefix[] = "https://slat.invalid/v4";
++const char kSbV5UrlPrefix[] = "https://slat.invalid/v5";
+ 
+ const base::FilePath::CharType kStoreSuffix[] = FILE_PATH_LITERAL(".store");
+ 
+@@ -50,7 +50,7 @@ namespace {
+ // The default URL prefix where browser reports safe browsing hits and malware
+ // details.
+ const char kSbReportsURLPrefix[] =
+-    "https://safebrowsing.google.com/safebrowsing";
++    "https://slat.invalid/safebrowsing";
+ 
+ std::string Unescape(const std::string& url) {
+   std::string unescaped_str(url);
+diff --git a/components/variations/variations_url_constants.cc b/components/variations/variations_url_constants.cc
+index 1788e9131e..f0aa637554 100644
+--- a/components/variations/variations_url_constants.cc
++++ b/components/variations/variations_url_constants.cc
+@@ -8,9 +8,9 @@ namespace variations {
+ 
+ // Default server of Variations seed info.
+ const char kDefaultServerUrl[] =
+-    "https://clientservices.googleapis.com/chrome-variations/seed";
++    "https://slat.invalid/chrome-variations/seed";
+ 
+ const char kDefaultInsecureServerUrl[] =
+-    "http://clientservices.googleapis.com/chrome-variations/seed";
++    "http://slat.invalid/chrome-variations/seed";
+ 
+ }  // namespace variations
+diff --git a/google_apis/gcm/engine/gservices_settings.cc b/google_apis/gcm/engine/gservices_settings.cc
+index 7a075a210c..30def34cd3 100644
+--- a/google_apis/gcm/engine/gservices_settings.cc
++++ b/google_apis/gcm/engine/gservices_settings.cc
+@@ -29,12 +29,12 @@ const char kRegistrationURLKey[] = "gcm_registration_url";
+ 
+ const int64_t kDefaultCheckinInterval = 2 * 24 * 60 * 60;  // seconds = 2 days.
+ const int64_t kMinimumCheckinInterval = 12 * 60 * 60;  // seconds = 12 hours.
+-const char kDefaultCheckinURL[] = "https://android.clients.google.com/checkin";
+-const char kDefaultMCSHostname[] = "mtalk.google.com";
++const char kDefaultCheckinURL[] = "https://slat.invalid/checkin";
++const char kDefaultMCSHostname[] = "slat.invalid";
+ const int kDefaultMCSMainSecurePort = 5228;
+ const int kDefaultMCSFallbackSecurePort = 443;
+ const char kDefaultRegistrationURL[] =
+-    "https://android.clients.google.com/c2dm/register3";
++    "https://slat.invalid/c2dm/register3";
+ // Settings that are to be deleted are marked with this prefix in checkin
+ // response.
+ const char kDeleteSettingPrefix[] = "delete_";

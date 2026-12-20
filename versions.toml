@@ -10,5 +10,5 @@ cef_commit = "89004482e7003e635a6178275ac8c294c1512103"
 
 depot_tools_commit = "132599ebbd8d22d1b1bd5ea703a6d3bc493edd71"
 
-slat_release = "v158.0.7-slat.1"
+slat_release = "v158.0.7-slat.2"
 target_arch = "arm64"

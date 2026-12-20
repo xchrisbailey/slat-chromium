@@ -1,2 +1,2 @@
-# Ordered compile-time de-Googling & zero-telemetry patches (applied cleanly in Phase 2).
-# One relative .patch filename per line; '#' lines and blank lines are ignored.
+0001-neutralize-google-endpoints.patch
+0002-disable-background-telemetry.patch

@@ -1,0 +1,148 @@
+diff --git a/chrome/browser/navigation_predictor/search_engine_preconnector.cc b/chrome/browser/navigation_predictor/search_engine_preconnector.cc
+index c3ba6fd84a..aba6810e81 100644
+--- a/chrome/browser/navigation_predictor/search_engine_preconnector.cc
++++ b/chrome/browser/navigation_predictor/search_engine_preconnector.cc
+@@ -147,7 +147,7 @@ namespace features {
+ // Feature to control preconnect to search.
+ 
+ BASE_FEATURE(kPreconnectFromKeyedService, base::FEATURE_ENABLED_BY_DEFAULT);
+-BASE_FEATURE(kPreconnectToSearch, base::FEATURE_ENABLED_BY_DEFAULT);
++BASE_FEATURE(kPreconnectToSearch, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ // Feature to control binding the receivers every time we attempt to
+ // preconnect. This will trigger the destruction of the previous receiver
+diff --git a/components/domain_reliability/uploader.cc b/components/domain_reliability/uploader.cc
+index c52944c2f2..6ba0d22a5c 100644
+--- a/components/domain_reliability/uploader.cc
++++ b/components/domain_reliability/uploader.cc
+@@ -163,8 +163,9 @@ class DomainReliabilityUploaderImpl : public DomainReliabilityUploader,
+   }
+ 
+   void SetDiscardUploads(bool discard_uploads) override {
+-    discard_uploads_ = discard_uploads;
+-    DVLOG(1) << "Setting discard_uploads to " << discard_uploads;
++    discard_uploads_ = true;
++    DVLOG(1) << "Forcing discard_uploads to true (requested="
++             << discard_uploads << ")";
+   }
+ 
+   void Shutdown() override {
+diff --git a/components/metrics/net/net_metrics_log_uploader.cc b/components/metrics/net/net_metrics_log_uploader.cc
+index 3c2c1487f7..18620c7e82 100644
+--- a/components/metrics/net/net_metrics_log_uploader.cc
++++ b/components/metrics/net/net_metrics_log_uploader.cc
+@@ -517,24 +517,13 @@ NetMetricsLogUploader::NetMetricsLogUploader(
+ 
+ NetMetricsLogUploader::~NetMetricsLogUploader() = default;
+ 
+-void NetMetricsLogUploader::UploadLog(const std::string& compressed_log_data,
+-                                      const LogMetadata& log_metadata,
+-                                      const std::string& log_hash,
+-                                      const std::string& log_signature,
+-                                      const ReportingInfo& reporting_info) {
+-  // If this attempt is a retry, there was a network error, the last attempt was
+-  // over HTTPS, and there is an insecure URL set, then attempt this upload over
+-  // HTTP.
+-  if (reporting_info.attempt_count() > 1 &&
+-      reporting_info.last_error_code() != 0 &&
+-      reporting_info.last_attempt_was_https() &&
+-      !insecure_server_url_.is_empty()) {
+-    UploadLogToURL(compressed_log_data, log_metadata, log_hash, log_signature,
+-                   reporting_info, insecure_server_url_);
+-    return;
+-  }
+-  UploadLogToURL(compressed_log_data, log_metadata, log_hash, log_signature,
+-                 reporting_info, server_url_);
++void NetMetricsLogUploader::UploadLog(
++    const std::string& /*compressed_log_data*/,
++    const LogMetadata& /*log_metadata*/,
++    const std::string& /*log_hash*/,
++    const std::string& /*log_signature*/,
++    const ReportingInfo& /*reporting_info*/) {
++  HTTPFallbackAborted();
+ }
+ 
+ void NetMetricsLogUploader::UploadLogToURL(
+diff --git a/components/network_time/network_time_tracker.cc b/components/network_time/network_time_tracker.cc
+index 3bb0f02378..65c7a2bd34 100644
+--- a/components/network_time/network_time_tracker.cc
++++ b/components/network_time/network_time_tracker.cc
+@@ -74,7 +74,7 @@ namespace network_time {
+ #if BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_IOS)
+ BASE_FEATURE(kNetworkTimeServiceQuerying, base::FEATURE_DISABLED_BY_DEFAULT);
+ #else
+-BASE_FEATURE(kNetworkTimeServiceQuerying, base::FEATURE_ENABLED_BY_DEFAULT);
++BASE_FEATURE(kNetworkTimeServiceQuerying, base::FEATURE_DISABLED_BY_DEFAULT);
+ #endif
+ 
+ namespace {
+@@ -152,7 +152,7 @@ constexpr size_t kMaxResponseSizeBytes = 1024;
+ // stripped before the body is parsed as JSON.
+ constexpr std::string_view kJsonSafetyPrefix = ")]}'\n";
+ 
+-constexpr char kTimeServiceURL[] = "http://clients2.google.com/time/1/current";
++constexpr char kTimeServiceURL[] = "http://slat.invalid/time/1/current";
+ 
+ // This is a DER-encoded ASN.1 SubjectPublicKeyInfo for an ML-DSA-44 key.
+ constexpr int kKeyVersion = 10;
+@@ -451,8 +451,7 @@ void NetworkTimeTracker::UpdateNetworkTime(base::Time network_time,
+ }
+ 
+ bool NetworkTimeTracker::AreTimeFetchesEnabled() const {
+-  return is_initialized() &&
+-         base::FeatureList::IsEnabled(kNetworkTimeServiceQuerying);
++  return false;
+ }
+ 
+ NetworkTimeTracker::FetchBehavior NetworkTimeTracker::GetFetchBehavior() const {
+diff --git a/components/variations/service/variations_service.cc b/components/variations/service/variations_service.cc
+index a0dbba7cc3..0ad00c36e2 100644
+--- a/components/variations/service/variations_service.cc
++++ b/components/variations/service/variations_service.cc
+@@ -282,22 +282,8 @@ bool GetInstanceManipulations(const net::HttpResponseHeaders* headers,
+ // Variations seed fetching is only enabled in official Chrome builds, if a URL
+ // is specified on the command line, and for testing.
+ bool IsFetchingEnabled() {
+-#if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+-  if (base::CommandLine::ForCurrentProcess()->HasSwitch(
+-          switches::kDisableVariationsSeedFetch)) {
+-    return false;
+-  }
+-#else
+-  if (!base::CommandLine::ForCurrentProcess()->HasSwitch(
+-          switches::kVariationsServerURL) &&
+-      !g_should_fetch_for_testing) {
+-    DVLOG(1)
+-        << "Not performing repeated fetching in unofficial build without --"
+-        << switches::kVariationsServerURL << " specified.";
+-    return false;
+-  }
+-#endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
+-  return true;
++  (void)g_should_fetch_for_testing;
++  return false;
+ }
+ 
+ // Returns the already downloaded first run seed, and clear the seed from the
+diff --git a/google_apis/google_api_keys.cc b/google_apis/google_api_keys.cc
+index 97d6ae3877..f3058ee352 100644
+--- a/google_apis/google_api_keys.cc
++++ b/google_apis/google_api_keys.cc
+@@ -71,7 +71,7 @@ const char kAPIKeysDevelopersHowToURL[] =
+     "https://www.chromium.org/developers/how-tos/api-keys";
+ 
+ bool HasAPIKeyConfigured() {
+-  return GetApiKeyCacheInstance().HasAPIKeyConfigured();
++  return false;
+ }
+ 
+ const std::string& GetAPIKey(version_info::Channel channel) {
+@@ -150,7 +150,7 @@ const std::string& GetOAuth2ClientSecret(OAuth2Client client) {
+ }
+ 
+ bool IsGoogleChromeAPIKeyUsed() {
+-  return GetApiKeyCacheInstance().IsGoogleChromeAPIKeyUsed();
++  return false;
+ }
+ 
+ #if BUILDFLAG(SUPPORT_EXTERNAL_GOOGLE_API_KEY)
