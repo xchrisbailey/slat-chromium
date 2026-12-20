@@ -25,11 +25,17 @@ FRAMEWORK_DST="$STAGE_DIR/Chromium Embedded Framework.framework"
 log "Copying framework into staging directory..."
 ditto "$FRAMEWORK_SRC" "$FRAMEWORK_DST"
 
-# Trim optional SwiftShader fallback and non-English locales.
-rm -f "$FRAMEWORK_DST/Libraries/libvk_swiftshader.dylib" "$FRAMEWORK_DST/Libraries/vk_swiftshader_icd.json"
-if [[ -d "$FRAMEWORK_DST/Resources" ]]; then
-  find "$FRAMEWORK_DST/Resources" -maxdepth 1 -type d -name "*.lproj" ! -name "en.lproj" ! -name "en_US.lproj" -exec rm -rf {} +
-fi
+# Trim optional SwiftShader fallback and non-English locales (handles both flat & Versions/A layouts).
+for lib_dir in "$FRAMEWORK_DST/Libraries" "$FRAMEWORK_DST/Versions/A/Libraries"; do
+  if [[ -d "$lib_dir" && ! -L "$lib_dir" ]]; then
+    rm -f "$lib_dir/libvk_swiftshader.dylib" "$lib_dir/vk_swiftshader_icd.json"
+  fi
+done
+for res_dir in "$FRAMEWORK_DST/Resources" "$FRAMEWORK_DST/Versions/A/Resources"; do
+  if [[ -d "$res_dir" && ! -L "$res_dir" ]]; then
+    find "$res_dir" -maxdepth 1 -type d -name "*.lproj" ! -name "en.lproj" ! -name "en_US.lproj" -exec rm -rf {} +
+  fi
+done
 
 TARBALL_PATH="$DIST_DIR/$TARBALL_NAME"
 SHA_PATH="$TARBALL_PATH.sha256"

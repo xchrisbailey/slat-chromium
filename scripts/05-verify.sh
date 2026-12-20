@@ -29,6 +29,9 @@ zstd -dc "$TARBALL_PATH" | tar -C "$VERIFY_DIR" -xf -
 
 FW="$VERIFY_DIR/Chromium Embedded Framework.framework"
 BIN="$FW/Chromium Embedded Framework"
+if [[ ! -f "$BIN" && -f "$FW/Versions/A/Chromium Embedded Framework" ]]; then
+  BIN="$FW/Versions/A/Chromium Embedded Framework"
+fi
 [[ -f "$BIN" ]] || die "Missing framework binary at $BIN"
 
 ARCHS="$(lipo -archs "$BIN")"
