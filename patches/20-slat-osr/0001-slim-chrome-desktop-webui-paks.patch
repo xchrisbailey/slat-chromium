@@ -1,0 +1,80 @@
+diff --git a/chrome/chrome_paks.gni b/chrome/chrome_paks.gni
+index 88b13b2350..21a1f7221d 100644
+--- a/chrome/chrome_paks.gni
++++ b/chrome/chrome_paks.gni
+@@ -234,73 +234,14 @@ template("chrome_extra_paks") {
+     }
+ 
+     if (!is_android) {
+-      # New paks should be added here by default.
++      # Trimmed desktop Chrome WebUI paks not used in Slat's headless OSR runtime.
+       sources += [
+-        "$root_gen_dir/chrome/about_sys_resources.pak",
+-        "$root_gen_dir/chrome/access_code_cast_resources.pak",
+-        "$root_gen_dir/chrome/actor_overlay_resources.pak",
+-        "$root_gen_dir/chrome/app_service_internals_resources.pak",
+-        "$root_gen_dir/chrome/autofill_ml_internals_resources.pak",
+-        "$root_gen_dir/chrome/bookmarks_resources.pak",
+-        "$root_gen_dir/chrome/browser/actor/resources/actor_browser_resources.pak",
+-        "$root_gen_dir/chrome/browser/actor/resources/actor_common_resources.pak",
+-        "$root_gen_dir/chrome/browser/indigo/resources/indigo_browser_resources.pak",
+         "$root_gen_dir/chrome/certificate_manager_resources.pak",
+-        "$root_gen_dir/chrome/contextual_cueing_internals_resources.pak",
+-        "$root_gen_dir/chrome/data_sharing_resources.pak",
+-        "$root_gen_dir/chrome/dev_ui_resources.pak",
+-        "$root_gen_dir/chrome/downloads_resources.pak",
+-        "$root_gen_dir/chrome/drive_picker_host_resources.pak",
+-        "$root_gen_dir/chrome/drive_picker_host_untrusted_resources.pak",
+-        "$root_gen_dir/chrome/feedback_resources.pak",
+-        "$root_gen_dir/chrome/gaia_auth_host_resources.pak",
+-        "$root_gen_dir/chrome/glic_untrusted_resources.pak",
+-        "$root_gen_dir/chrome/indigo_resources.pak",
+         "$root_gen_dir/chrome/inspect_resources.pak",
+-        "$root_gen_dir/chrome/iwa_dev_resources.pak",
+-        "$root_gen_dir/chrome/key_value_pair_viewer_shared_resources.pak",
+-        "$root_gen_dir/chrome/lens_shared_resources.pak",
+-        "$root_gen_dir/chrome/lens_untrusted_resources.pak",
+-        "$root_gen_dir/chrome/new_tab_footer_resources.pak",
+-        "$root_gen_dir/chrome/omnibox_everywhere_resources.pak",
+-        "$root_gen_dir/chrome/omnibox_popup_resources.pak",
+-        "$root_gen_dir/chrome/organizer_panel_resources.pak",
+-        "$root_gen_dir/chrome/password_manager_resources.pak",
+-        "$root_gen_dir/chrome/profile_internals_resources.pak",
+-        "$root_gen_dir/chrome/search_engine_choice_resources.pak",
+-        "$root_gen_dir/chrome/settings_resources.pak",
+-        "$root_gen_dir/chrome/side_panel_bookmarks_resources.pak",
+-        "$root_gen_dir/chrome/side_panel_comments_resources.pak",
+-        "$root_gen_dir/chrome/side_panel_commerce_resources.pak",
+-        "$root_gen_dir/chrome/side_panel_history_clusters_resources.pak",
+-        "$root_gen_dir/chrome/side_panel_history_resources.pak",
+-        "$root_gen_dir/chrome/side_panel_read_anything_resources.pak",
+-        "$root_gen_dir/chrome/side_panel_reading_list_resources.pak",
+-        "$root_gen_dir/chrome/side_panel_tabs_from_other_devices_resources.pak",
+-        "$root_gen_dir/chrome/signin_resources.pak",
+-        "$root_gen_dir/chrome/support_tool_resources.pak",
+-        "$root_gen_dir/chrome/tab_group_home_resources.pak",
+-        "$root_gen_dir/chrome/tab_group_shared_resources.pak",
+-        "$root_gen_dir/chrome/tab_search_resources.pak",
+-        "$root_gen_dir/chrome/web_app_internals_resources.pak",
+-        "$root_gen_dir/chrome/webnn_internals_resources.pak",
+-        "$root_gen_dir/chrome/webui_browser_resources.pak",
+-        "$root_gen_dir/chrome/webui_gallery_resources.pak",
+-        "$root_gen_dir/chrome/webui_toolbar_resources.pak",
+-        "$root_gen_dir/chrome/webui_toolbar_shared_resources.pak",
+-        "$root_gen_dir/chrome/whats_new_resources.pak",
+         "$root_gen_dir/components/headless/command_handler/headless_command_resources.pak",
+-        "$root_gen_dir/content/browser/tracing/tracing_resources.pak",
+-        "$root_gen_dir/content/traces_internals_resources.pak",
+       ]
+ 
+-      deps += [
+-        "//chrome/browser/actor/resources:browser_resources",
+-        "//chrome/browser/indigo/resources:browser_resources",
+-        "//chrome/browser/resources/contextual_cueing/internals:resources",
+-        "//components/headless/command_handler",
+-        "//content/browser/tracing:resources",
+-      ]
++      deps += [ "//components/headless/command_handler" ]
+       if (is_chrome_branded) {
+         sources += [
+           "$root_gen_dir/chrome/browser/nearby_sharing/internal/icons/nearby_share_internal_icons.pak",

@@ -1,2 +1,1 @@
-# Ordered Slat OSR IOSurface pacing, resize-generation, & slimming patches (Phase 4).
-# One relative .patch filename per line; '#' lines and blank lines are ignored.
+0001-slim-chrome-desktop-webui-paks.patch

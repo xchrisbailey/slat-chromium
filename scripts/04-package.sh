@@ -25,14 +25,19 @@ FRAMEWORK_DST="$STAGE_DIR/Chromium Embedded Framework.framework"
 log "Copying framework into staging directory..."
 ditto "$FRAMEWORK_SRC" "$FRAMEWORK_DST"
 
-# Trim optional SwiftShader fallback and non-English locales (handles both flat & Versions/A layouts).
+# Trim optional SwiftShader/Vulkan fallback, WebUI code cache, and non-English locales
+# (handles both flat & Versions/A layouts).
 for lib_dir in "$FRAMEWORK_DST/Libraries" "$FRAMEWORK_DST/Versions/A/Libraries"; do
   if [[ -d "$lib_dir" && ! -L "$lib_dir" ]]; then
-    rm -f "$lib_dir/libvk_swiftshader.dylib" "$lib_dir/vk_swiftshader_icd.json"
+    rm -f \
+      "$lib_dir/libvk_swiftshader.dylib" \
+      "$lib_dir/vk_swiftshader_icd.json" \
+      "$lib_dir/libvulkan.dylib"
   fi
 done
 for res_dir in "$FRAMEWORK_DST/Resources" "$FRAMEWORK_DST/Versions/A/Resources"; do
   if [[ -d "$res_dir" && ! -L "$res_dir" ]]; then
+    rm -f "$res_dir"/webui_code_cache*.pak
     find "$res_dir" -maxdepth 1 -type d -name "*.lproj" ! -name "en.lproj" ! -name "en_US.lproj" -exec rm -rf {} +
   fi
 done

@@ -1,0 +1,70 @@
+diff --git a/libcef/browser/osr/osr_util.cc b/libcef/browser/osr/osr_util.cc
+index 6a51a6506..e91e21b74 100644
+--- a/libcef/browser/osr/osr_util.cc
++++ b/libcef/browser/osr/osr_util.cc
+@@ -9,7 +9,7 @@ namespace osr_util {
+ namespace {
+ 
+ // The rate at which new calls to OnPaint will be generated.
+-const int kDefaultFrameRate = 30;
++const int kDefaultFrameRate = 60;
+ 
+ }  // namespace
+ 
+@@ -17,6 +17,9 @@ int ClampFrameRate(int frame_rate) {
+   if (frame_rate < 1) {
+     return kDefaultFrameRate;
+   }
++  if (frame_rate > 120) {
++    return 120;
++  }
+ 
+   return frame_rate;
+ }
+diff --git a/libcef/browser/osr/video_consumer_osr.cc b/libcef/browser/osr/video_consumer_osr.cc
+index 46700e350..ccc4ae1e4 100644
+--- a/libcef/browser/osr/video_consumer_osr.cc
++++ b/libcef/browser/osr/video_consumer_osr.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "cef/libcef/browser/osr/video_consumer_osr.h"
+ 
++#include <cstdlib>
++
+ #include "build/build_config.h"
+ #include "cef/libcef/browser/osr/render_widget_host_view_osr.h"
+ #include "media/base/video_frame_metadata.h"
+@@ -77,6 +79,7 @@ void CefVideoConsumerOSR::SizeChanged(const gfx::Size& size_in_pixels) {
+   // Capture resolution will be held constant.
+   video_capturer_->SetResolutionConstraints(size_in_pixels, size_in_pixels,
+                                             true /* use_fixed_aspect_ratio */);
++  video_capturer_->RequestRefreshFrame();
+ }
+ 
+ void CefVideoConsumerOSR::RequestRefreshFrame(
+@@ -101,6 +104,25 @@ void CefVideoConsumerOSR::OnFrameCaptured(
+         callbacks) {
+   ScopedVideoFrameDone scoped_done(std::move(callbacks));
+ 
++  if (!size_in_pixels_.IsEmpty()) {
++    if (std::abs(info->coded_size.width() - size_in_pixels_.width()) > 2 ||
++        std::abs(info->coded_size.height() - size_in_pixels_.height()) > 2) {
++      return;
++    }
++    if (!content_rect.IsEmpty() &&
++        (std::abs(content_rect.width() - size_in_pixels_.width()) > 2 ||
++         std::abs(content_rect.height() - size_in_pixels_.height()) > 2)) {
++      return;
++    }
++    if (info->metadata.capture.source_size) {
++      const gfx::Size& src = *info->metadata.capture.source_size;
++      if (std::abs(src.width() - size_in_pixels_.width()) > 2 ||
++          std::abs(src.height() - size_in_pixels_.height()) > 2) {
++        return;
++      }
++    }
++  }
++
+   media::VideoFrameMetadata metadata = info->metadata;
+   gfx::Rect damage_rect;
+ 

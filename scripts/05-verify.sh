@@ -39,6 +39,11 @@ ARCHS="$(lipo -archs "$BIN")"
 log "Framework Mach-O architectures: $ARCHS"
 [[ "$ARCHS" == *"arm64"* ]] || die "Expected arm64 slice in $BIN, got: $ARCHS"
 
+UNPACKED_MB="$(du -sm "$FW" | awk '{print $1}')"
+TARBALL_BYTES="$(stat -f '%z' "$TARBALL_PATH")"
+log "Framework size: ${UNPACKED_MB} MB unpacked (${TARBALL_BYTES} bytes compressed vs Phase 1 baseline: 295 MB / 109907148 bytes)"
+[[ "$UNPACKED_MB" -lt 295 ]] || die "Expected slimmed framework < 295 MB, got ${UNPACKED_MB} MB"
+
 log "Auditing binary strings for neutralized Google endpoints..."
 for expected in \
   "https://slat.invalid/service/update2/json" \
@@ -130,6 +135,10 @@ finally:
     srv.close()
 PY
   log "Live slat-engine codec probe PASSED."
+
+  log "Running live rapid-resize IOSurface sync & cold-start benchmark..."
+  (cd "$SLAT_REPO_DIR" && SLAT_ENGINE_BIN="$ENGINE_BIN" cargo test -p slat-app --lib live_rapid_resize_iosurface_zero_stale_frames -- --ignored --nocapture)
+  log "Rapid-resize IOSurface sync benchmark PASSED."
 
   log "Probing anti-fingerprinting farbling, Turnstile API, tracking-param stripping, and :shield bypass..."
   python3 - "$ENGINE_BIN" <<'PY'

@@ -14,6 +14,5 @@ ffmpeg_branding = "Chrome"
 enable_platform_hevc = true
 enable_hevc_parser_and_hw_decoder = true
 enable_reporting = false
-enable_nacl = false
 enable_vr = false
 use_siso = false
