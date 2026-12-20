@@ -1,0 +1,164 @@
+diff --git a/third_party/blink/renderer/core/loader/document_loader.cc b/third_party/blink/renderer/core/loader/document_loader.cc
+index 84f8dd186a..218d3c3868 100644
+--- a/third_party/blink/renderer/core/loader/document_loader.cc
++++ b/third_party/blink/renderer/core/loader/document_loader.cc
+@@ -30,11 +30,17 @@
+ #include "third_party/blink/renderer/core/loader/document_loader.h"
+ 
+ #include <algorithm>
++#include <atomic>
++#include <cstddef>
++#include <cstdint>
+ #include <memory>
+ #include <optional>
++#include <string>
++#include <string_view>
+ #include <utility>
+ 
+ #include "base/auto_reset.h"
++#include "base/command_line.h"
+ #include "base/containers/flat_map.h"
+ #include "base/containers/to_vector.h"
+ #include "base/debug/crash_logging.h"
+@@ -44,9 +50,16 @@
+ #include "base/metrics/field_trial_params.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
++#include "base/no_destructor.h"
+ #include "base/notreached.h"
+ #include "base/numerics/safe_conversions.h"
++#include "base/rand_util.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_split.h"
++#include "base/strings/string_util.h"
++#include "base/synchronization/lock.h"
+ #include "base/time/default_tick_clock.h"
++#include "third_party/blink/public/common/fingerprinting_protection/noise_token.h"
+ #include "base/types/optional_util.h"
+ #include "base/unguessable_token.h"
+ #include "base/uuid.h"
+@@ -202,9 +215,95 @@
+ #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
+ #include "third_party/blink/renderer/platform/wtf/vector.h"
+ 
++namespace {
++
++base::Lock& SlatFarbleLock() {
++  static base::NoDestructor<base::Lock> lock;
++  return *lock;
++}
++
++std::string& SlatFarbleDisabledHostsStorage() {
++  static base::NoDestructor<std::string> hosts;
++  return *hosts;
++}
++
++std::atomic<bool> g_has_slat_farble_override{false};
++
++}  // namespace
++
++extern "C" __attribute__((visibility("default"))) void SlatSetFarbleDisabledHosts(
++    const char* csv,
++    size_t len) {
++  base::AutoLock guard(SlatFarbleLock());
++  if (csv && len > 0) {
++    SlatFarbleDisabledHostsStorage().assign(csv, len);
++  } else {
++    SlatFarbleDisabledHostsStorage().clear();
++  }
++  g_has_slat_farble_override.store(true, std::memory_order_release);
++}
++
+ namespace blink {
+ namespace {
+ 
++uint64_t GetSlatSessionSeed() {
++  static const uint64_t seed = []() {
++    uint64_t parsed = 0;
++    const base::CommandLine* cmd = base::CommandLine::ForCurrentProcess();
++    if (cmd && cmd->HasSwitch("slat-farble-seed")) {
++      const std::string hex = cmd->GetSwitchValueASCII("slat-farble-seed");
++      if (base::HexStringToUInt64(hex, &parsed) && parsed != 0) {
++        return parsed;
++      }
++    }
++    uint64_t random_seed = base::RandUint64();
++    return random_seed != 0 ? random_seed : 0x51A7BEEFCAFE0001ULL;
++  }();
++  return seed;
++}
++
++bool IsSlatFarbleDisabledForHost(std::string_view host, std::string_view etld) {
++  std::string raw;
++  if (g_has_slat_farble_override.load(std::memory_order_acquire)) {
++    base::AutoLock guard(SlatFarbleLock());
++    raw = SlatFarbleDisabledHostsStorage();
++  } else if (const base::CommandLine* cmd =
++                 base::CommandLine::ForCurrentProcess()) {
++    if (cmd->HasSwitch("slat-farble-disabled-hosts")) {
++      raw = cmd->GetSwitchValueASCII("slat-farble-disabled-hosts");
++    }
++  }
++  if (raw.empty()) {
++    return false;
++  }
++  for (std::string_view entry : base::SplitStringPiece(
++           raw, ",", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
++    std::string lower_entry = base::ToLowerASCII(entry);
++    if (lower_entry == host || (!etld.empty() && lower_entry == etld)) {
++      return true;
++    }
++    if (host.size() > lower_entry.size() + 1 &&
++        base::EndsWith(host, lower_entry, base::CompareCase::SENSITIVE) &&
++        host[host.size() - lower_entry.size() - 1] == '.') {
++      return true;
++    }
++  }
++  return false;
++}
++
++uint64_t DeriveSlatNoiseToken(uint64_t session_seed, std::string_view key) {
++  uint64_t h = 14695981039346656037ULL ^ session_seed;
++  for (unsigned char c : key) {
++    h ^= static_cast<uint64_t>(c);
++    h *= 1099511628211ULL;
++  }
++  h += 0x9e3779b97f4a7c15ULL;
++  h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9ULL;
++  h = (h ^ (h >> 27)) * 0x94d049bb133111ebULL;
++  h ^= h >> 31;
++  return h != 0 ? h : 1ULL;
++}
++
+ Vector<mojom::blink::OriginTrialFeature> CopyInitiatorOriginTrials(
+     const std::vector<int>& initiator_origin_trial_features) {
+   Vector<mojom::blink::OriginTrialFeature> result;
+@@ -3120,7 +3219,27 @@ void DocumentLoader::CommitNavigation() {
+       ->GetRuntimeFeatureStateOverrideContext()
+       ->ApplyOverrideValuesFromParams(modified_runtime_features_);
+ 
+-  frame_->DomWindow()->SetCanvasNoiseToken(std::nullopt);
++  const SecurityOrigin* origin = frame_->GetSecurityContext()->GetSecurityOrigin();
++  const String raw_host = origin ? origin->Host() : String();
++  const std::string host = base::ToLowerASCII(raw_host.Utf8());
++  String raw_etld =
++      raw_host.empty()
++          ? String()
++          : network_utils::GetDomainAndRegistry(
++                raw_host, network_utils::kIncludePrivateRegistries);
++  std::string etld = base::ToLowerASCII(raw_etld.Utf8());
++  if (etld.empty()) {
++    etld = host;
++  }
++  if (etld.empty()) {
++    etld = "opaque";
++  }
++  if (!host.empty() && IsSlatFarbleDisabledForHost(host, etld)) {
++    frame_->DomWindow()->SetCanvasNoiseToken(std::nullopt);
++  } else {
++    frame_->DomWindow()->SetCanvasNoiseToken(
++        NoiseToken(DeriveSlatNoiseToken(GetSlatSessionSeed(), etld)));
++  }
+ 
+   // Previous same-document navigation tasks are not relevant once a
+   // cross-document navigation has happened.

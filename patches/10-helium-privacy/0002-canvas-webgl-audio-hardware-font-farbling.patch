@@ -1,0 +1,335 @@
+diff --git a/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc b/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc
+index f5c0db2d1b..61fbf449ea 100644
+--- a/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc
++++ b/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc
+@@ -9,7 +9,9 @@
+ namespace blink {
+ 
+ unsigned NavigatorConcurrentHardware::hardwareConcurrency() const {
+-  return static_cast<unsigned>(base::SysInfo::NumberOfProcessors());
++  const unsigned real_cores =
++      static_cast<unsigned>(base::SysInfo::NumberOfProcessors());
++  return real_cores <= 4u ? 4u : 8u;
+ }
+ 
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/core/frame/navigator_device_memory.cc b/third_party/blink/renderer/core/frame/navigator_device_memory.cc
+index 05fa33e456..2407b0ba19 100644
+--- a/third_party/blink/renderer/core/frame/navigator_device_memory.cc
++++ b/third_party/blink/renderer/core/frame/navigator_device_memory.cc
+@@ -12,7 +12,8 @@
+ namespace blink {
+ 
+ float NavigatorDeviceMemory::deviceMemory() const {
+-  return ApproximatedDeviceMemory::GetApproximatedDeviceMemory();
++  const float mem = ApproximatedDeviceMemory::GetApproximatedDeviceMemory();
++  return mem <= 4.0f ? 4.0f : 8.0f;
+ }
+ 
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
+index 5d9d963d79..1966259ce1 100644
+--- a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
++++ b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
+@@ -32,8 +32,10 @@
+ #include <limits>
+ #include <memory>
+ #include <utility>
++#include <vector>
+ 
+ #include "base/auto_reset.h"
++#include "base/containers/span.h"
+ #include "base/feature_list.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/location.h"
+@@ -49,6 +51,10 @@
+ #include "services/metrics/public/cpp/ukm_recorder.h"
+ #include "services/metrics/public/cpp/ukm_source_id.h"
+ #include "third_party/blink/public/common/features.h"
++#include "third_party/blink/public/common/fingerprinting_protection/noise_token.h"
++#include "third_party/blink/renderer/core/canvas_interventions/noise_hash.h"
++#include "third_party/blink/renderer/core/canvas_interventions/noise_helper.h"
++#include "third_party/blink/renderer/core/execution_context/execution_context.h"
+ #include "third_party/blink/public/common/thread_safe_browser_interface_broker_proxy.h"
+ #include "third_party/blink/public/mojom/gpu/gpu.mojom-blink.h"
+ #include "third_party/blink/public/platform/platform.h"
+@@ -121,6 +127,8 @@
+ #include "third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h"
+ #include "third_party/blink/renderer/platform/graphics/graphics_context.h"
+ #include "third_party/blink/renderer/platform/graphics/image_data_buffer.h"
++#include "third_party/skia/include/core/SkImageInfo.h"
++#include "third_party/skia/include/core/SkPixmap.h"
+ #include "third_party/blink/renderer/platform/graphics/memory_managed_paint_recorder.h"
+ #include "third_party/blink/renderer/platform/graphics/paint/float_clip_rect.h"
+ #include "third_party/blink/renderer/platform/graphics/paint/paint_canvas.h"
+@@ -1438,8 +1446,30 @@ String HTMLCanvasElement::ToDataURLInternal(
+ 
+   scoped_refptr<StaticBitmapImage> image_bitmap = Snapshot(source_buffer);
+   if (image_bitmap) {
+-    std::unique_ptr<ImageDataBuffer> data_buffer =
+-        ImageDataBuffer::Create(image_bitmap);
++    std::vector<uint8_t> noised_pixels;
++    std::unique_ptr<ImageDataBuffer> data_buffer;
++    if (ExecutionContext* ec = GetExecutionContext();
++        ec && ec->CanvasNoiseToken().has_value()) {
++      const SkImageInfo rgba_info = SkImageInfo::Make(
++          image_bitmap->width(), image_bitmap->height(),
++          kRGBA_8888_SkColorType, kUnpremul_SkAlphaType);
++      const size_t row_bytes = rgba_info.minRowBytes();
++      const size_t byte_size = rgba_info.computeByteSize(row_bytes);
++      if (!rgba_info.isEmpty() && !SkImageInfo::ByteSizeOverflowed(byte_size)) {
++        noised_pixels.assign(byte_size, 0);
++        if (image_bitmap->PaintImageForCurrentFrame().readPixels(
++                rgba_info, noised_pixels.data(), row_bytes, 0, 0)) {
++          NoisePixels(NoiseHash(*ec->CanvasNoiseToken()),
++                      base::span<uint8_t>(noised_pixels), rgba_info.width(),
++                      rgba_info.height());
++          data_buffer = ImageDataBuffer::Create(
++              SkPixmap(rgba_info, noised_pixels.data(), row_bytes));
++        }
++      }
++    }
++    if (!data_buffer) {
++      data_buffer = ImageDataBuffer::Create(image_bitmap);
++    }
+     if (!data_buffer)
+       return String("data:,");
+ 
+diff --git a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+index eaa71b910d..7aa39b889a 100644
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+@@ -18,6 +18,8 @@
+ #include "base/byte_size.h"
+ #include "base/check.h"
+ #include "base/check_op.h"
++#include "base/compiler_specific.h"
++#include "base/containers/span.h"
+ #include "base/location.h"
+ #include "base/memory/scoped_refptr.h"
+ #include "base/memory/weak_ptr.h"
+@@ -44,6 +46,10 @@
+ #include "skia/ext/legacy_display_globals.h"
+ #include "third_party/abseil-cpp/absl/cleanup/cleanup.h"
+ #include "third_party/blink/public/common/features.h"
++#include "third_party/blink/public/common/fingerprinting_protection/noise_token.h"
++#include "third_party/blink/renderer/core/canvas_interventions/noise_hash.h"
++#include "third_party/blink/renderer/core/canvas_interventions/noise_helper.h"
++#include "third_party/blink/renderer/core/execution_context/execution_context.h"
+ #include "third_party/blink/public/common/metrics/document_update_reason.h"
+ #include "third_party/blink/public/mojom/devtools/console_message.mojom-blink-forward.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_canvas_text_align.h"
+@@ -934,6 +940,20 @@ ImageData* BaseRenderingContext2D::getImageDataInternal(
+       SkIRect bounds =
+           snapshot->PaintImageForCurrentFrame().GetSkImageInfo().bounds();
+       DCHECK(!bounds.intersect(SkIRect::MakeXYWH(sx, sy, sw, sh)));
++    } else if (sw > 0 && sh > 0 &&
++               image_data_pixmap.info().bytesPerPixel() == 4 &&
++               image_data_pixmap.rowBytes() == static_cast<size_t>(sw) * 4u) {
++      if (ExecutionContext* ec = GetTopExecutionContext();
++          ec && ec->CanvasNoiseToken().has_value()) {
++        const size_t byte_len =
++            static_cast<size_t>(sw) * static_cast<size_t>(sh) * 4u;
++        NoisePixels(
++            NoiseHash(*ec->CanvasNoiseToken()),
++            UNSAFE_TODO(base::span<uint8_t>(
++                static_cast<uint8_t*>(image_data_pixmap.writable_addr()),
++                byte_len)),
++            sw, sh);
++      }
+     }
+   }
+ 
+diff --git a/third_party/blink/renderer/modules/font_access/font_access.cc b/third_party/blink/renderer/modules/font_access/font_access.cc
+index c5984f34ce..2b60a01a42 100644
+--- a/third_party/blink/renderer/modules/font_access/font_access.cc
++++ b/third_party/blink/renderer/modules/font_access/font_access.cc
+@@ -17,6 +17,7 @@
+ #include "third_party/blink/renderer/bindings/core/v8/v8_throw_dom_exception.h"
+ #include "third_party/blink/renderer/bindings/modules/v8/v8_query_options.h"
+ #include "third_party/blink/renderer/core/dom/dom_exception.h"
++#include "third_party/blink/renderer/core/execution_context/execution_context.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context_lifecycle_observer.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+@@ -86,6 +87,12 @@ ScriptPromise<IDLSequence<FontMetadata>> FontAccess::QueryLocalFontsImpl(
+     exception_state.ThrowSecurityError(kFeaturePolicyBlocked);
+     return ScriptPromise<IDLSequence<FontMetadata>>();
+   }
++  if (context->CanvasNoiseToken().has_value()) {
++    exception_state.ThrowDOMException(
++        DOMExceptionCode::kNotAllowedError,
++        "Local font enumeration is restricted by Slat Shield.");
++    return ScriptPromise<IDLSequence<FontMetadata>>();
++  }
+ 
+   // Connect to font access manager remote if not bound already.
+   if (!remote_.is_bound()) {
+diff --git a/third_party/blink/renderer/modules/webaudio/analyser_node.cc b/third_party/blink/renderer/modules/webaudio/analyser_node.cc
+index 4bc4b15f4b..3ce1f86033 100644
+--- a/third_party/blink/renderer/modules/webaudio/analyser_node.cc
++++ b/third_party/blink/renderer/modules/webaudio/analyser_node.cc
+@@ -25,6 +25,12 @@
+ 
+ #include "third_party/blink/renderer/modules/webaudio/analyser_node.h"
+ 
++#include <cmath>
++
++#include "third_party/blink/public/common/fingerprinting_protection/noise_token.h"
++#include "third_party/blink/renderer/core/execution_context/execution_context.h"
++#include "third_party/blink/renderer/core/typed_arrays/dom_typed_array.h"
++
+ #include "third_party/blink/renderer/bindings/modules/v8/v8_analyser_options.h"
+ #include "third_party/blink/renderer/modules/webaudio/analyser_handler.h"
+ #include "third_party/blink/renderer/modules/webaudio/audio_graph_tracer.h"
+@@ -126,6 +132,26 @@ double AnalyserNode::smoothingTimeConstant() const {
+ void AnalyserNode::getFloatFrequencyData(NotShared<DOMFloat32Array> array) {
+   GetAnalyserHandler().GetFloatFrequencyData(array.Get(),
+                                              context()->currentTime());
++  if (array && context() && context()->GetExecutionContext() &&
++      context()->GetExecutionContext()->CanvasNoiseToken().has_value()) {
++    uint64_t z =
++        context()->GetExecutionContext()->CanvasNoiseToken()->Value() ^
++        0x414E414C5953ULL;
++    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
++    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
++    z ^= z >> 31;
++    const double unit = static_cast<double>(z >> 11) / 9007199254740992.0;
++    double delta = (unit - 0.5) * 0.002;
++    if (std::abs(delta) < 0.0002) {
++      delta = delta >= 0.0 ? 0.0002 : -0.0002;
++    }
++    const float offset = static_cast<float>(delta);
++    for (float& sample : array->AsSpan()) {
++      if (std::isfinite(sample)) {
++        sample += offset;
++      }
++    }
++  }
+ }
+ 
+ void AnalyserNode::getByteFrequencyData(NotShared<DOMUint8Array> array) {
+diff --git a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
+index 3200c4522c..d221c0743e 100644
+--- a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
++++ b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
+@@ -25,12 +25,14 @@
+ 
+ #include "third_party/blink/renderer/modules/webaudio/offline_audio_context.h"
+ 
++#include <cmath>
+ #include <optional>
+ 
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/numerics/safe_conversions.h"
+ #include "media/base/audio_glitch_info.h"
++#include "third_party/blink/public/common/fingerprinting_protection/noise_token.h"
+ #include "third_party/blink/public/platform/platform.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
+ #include "third_party/blink/renderer/bindings/modules/v8/v8_offline_audio_context_options.h"
+@@ -38,6 +40,8 @@
+ #include "third_party/blink/renderer/core/dom/dom_exception.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
++#include "third_party/blink/renderer/core/typed_arrays/dom_typed_array.h"
++#include "third_party/blink/renderer/modules/webaudio/audio_buffer.h"
+ #include "third_party/blink/renderer/modules/webaudio/audio_listener.h"
+ #include "third_party/blink/renderer/modules/webaudio/deferred_task_handler.h"
+ #include "third_party/blink/renderer/modules/webaudio/offline_audio_completion_event.h"
+@@ -577,6 +581,29 @@ void OfflineAudioContext::OnChunkRendered() {
+   Member<AudioBuffer> rendered_buffer = pending_render_targets_.front();
+ 
+   CHECK(rendered_buffer);
++  if (ExecutionContext* ec = GetExecutionContext();
++      ec && ec->CanvasNoiseToken().has_value()) {
++    uint64_t z = ec->CanvasNoiseToken()->Value() ^ 0x415544494F31ULL;
++    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
++    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
++    z ^= z >> 31;
++    const double unit = static_cast<double>(z >> 11) / 9007199254740992.0;
++    double delta = (unit - 0.5) * 2e-5;
++    if (std::abs(delta) < 1e-6) {
++      delta = delta >= 0.0 ? 1e-6 : -1e-6;
++    }
++    const double scale = 1.0 + delta;
++    for (unsigned c = 0; c < rendered_buffer->numberOfChannels(); ++c) {
++      if (NotShared<DOMFloat32Array> channel =
++              rendered_buffer->getChannelData(c)) {
++        for (float& sample : channel->AsSpan()) {
++          if (std::isfinite(sample) && sample != 0.0f) {
++            sample = static_cast<float>(static_cast<double>(sample) * scale);
++          }
++        }
++      }
++    }
++  }
+   // Keep the target queued across `Resolve()` so synchronous thenable getters
+   // can enqueue more chunks without starting a duplicate render.
+   resolver->Resolve(rendered_buffer.Get());
+diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+index 1a00418d11..5dbbc27594 100644
+--- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+@@ -33,6 +33,7 @@
+ #include "base/bit_cast.h"
+ #include "base/byte_size.h"
+ #include "base/compiler_specific.h"
++#include "base/containers/span.h"
+ #include "base/feature_list.h"
+ #include "base/memory/scoped_refptr.h"
+ #include "base/metrics/histogram_functions.h"
+@@ -64,6 +65,9 @@
+ #include "media/gfx/paint_canvas_video_renderer.h"
+ #include "media/gfx/video_frame_shared_image_cache.h"
+ #include "third_party/blink/public/common/features.h"
++#include "third_party/blink/public/common/fingerprinting_protection/noise_token.h"
++#include "third_party/blink/renderer/core/canvas_interventions/noise_hash.h"
++#include "third_party/blink/renderer/core/canvas_interventions/noise_helper.h"
+ #include "third_party/blink/public/common/thread_safe_browser_interface_broker_proxy.h"
+ #include "third_party/blink/public/mojom/gpu/gpu.mojom-blink.h"
+ #include "third_party/blink/public/platform/platform.h"
+@@ -4295,6 +4299,11 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+       return ScriptValue::CreateNull(script_state->GetIsolate());
+     case WebGLDebugRendererInfo::kUnmaskedRendererWebgl:
+       if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
++        if (Host() && Host()->GetTopExecutionContext() &&
++            Host()->GetTopExecutionContext()->CanvasNoiseToken().has_value()) {
++          return WebGLAny(script_state,
++                          String("ANGLE (Apple, Apple GPU, OpenGL 4.1)"));
++        }
+         return WebGLAny(script_state,
+                         String(ContextGL()->GetString(GL_RENDERER)));
+       }
+@@ -4304,6 +4313,10 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+       return ScriptValue::CreateNull(script_state->GetIsolate());
+     case WebGLDebugRendererInfo::kUnmaskedVendorWebgl:
+       if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
++        if (Host() && Host()->GetTopExecutionContext() &&
++            Host()->GetTopExecutionContext()->CanvasNoiseToken().has_value()) {
++          return WebGLAny(script_state, String("Google Inc. (Apple)"));
++        }
+         return WebGLAny(script_state,
+                         String(ContextGL()->GetString(GL_VENDOR)));
+       }
+@@ -5452,6 +5465,20 @@ void WebGLRenderingContextBase::ReadPixelsHelper(GLint x,
+       return;
+     }
+     ContextGL()->ReadPixels(x, y, width, height, format, type, data);
++    if (data && width > 0 && height > 0 && type == GL_UNSIGNED_BYTE &&
++        format == GL_RGBA && Host() && Host()->GetTopExecutionContext() &&
++        Host()->GetTopExecutionContext()->CanvasNoiseToken().has_value()) {
++      const size_t expected_bytes =
++          static_cast<size_t>(width) * static_cast<size_t>(height) * 4u;
++      if (buffer_size.ValueOrDie() >= expected_bytes) {
++        const NoiseToken token(
++            Host()->GetTopExecutionContext()->CanvasNoiseToken()->Value() ^
++            0x57474C31ULL);
++        NoisePixels(NoiseHash(token),
++                    UNSAFE_TODO(base::span<uint8_t>(data, expected_bytes)),
++                    width, height);
++      }
++    }
+   }
+ }
+ 

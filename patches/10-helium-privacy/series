@@ -1,2 +1,2 @@
-# Ordered anti-fingerprinting farbling & tracking defense patches (applied in Phase 3).
-# One relative .patch filename per line; '#' lines and blank lines are ignored.
+0001-session-etld-farble-token.patch
+0002-canvas-webgl-audio-hardware-font-farbling.patch

@@ -1,0 +1,28 @@
+diff --git a/libcef/renderer/frame_impl.cc b/libcef/renderer/frame_impl.cc
+index d5899d1a4..56476f0eb 100644
+--- a/libcef/renderer/frame_impl.cc
++++ b/libcef/renderer/frame_impl.cc
+@@ -18,6 +18,10 @@
+ #endif
+ 
+ #include "base/strings/string_number_conversions.h"
++
++#include <cstddef>
++
++extern "C" void SlatSetFarbleDisabledHosts(const char* csv, size_t len);
+ #include "base/strings/stringprintf.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "cef/include/cef_urlrequest.h"
+@@ -815,6 +819,12 @@ void CefFrameImpl::FrameAttachedAck(bool allow) {
+ 
+ void CefFrameImpl::SendMessage(const std::string& name,
+                                base::ListValue arguments) {
++  if (name == "slat.farble_disabled_hosts" && !arguments.empty() &&
++      arguments[0].is_string()) {
++    const std::string& csv = arguments[0].GetString();
++    SlatSetFarbleDisabledHosts(csv.data(), csv.size());
++    return;
++  }
+   if (auto app = CefAppManager::Get()->GetApplication()) {
+     if (auto handler = app->GetRenderProcessHandler()) {
+       CefRefPtr<CefProcessMessageImpl> message(
